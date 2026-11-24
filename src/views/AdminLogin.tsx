@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { ShieldCheck, Eye, EyeOff, Zap } from 'lucide-react';
 import { useAuth } from '../hooks/use-auth.ts';
+import { getApiErrorMessage } from '../api.ts';
 
 interface Props {
   /** Called after a successful admin login so the parent can re-render */
@@ -29,8 +30,8 @@ export function AdminLogin({ onSuccess }: Props) {
         return;
       }
       onSuccess();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Invalid email or password. Please try again.');
+    } catch (err: unknown) {
+      setError(getApiErrorMessage(err, 'Invalid email or password. Please try again.'));
     } finally {
       setLoading(false);
     }

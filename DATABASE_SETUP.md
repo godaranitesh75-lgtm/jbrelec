@@ -25,21 +25,21 @@ npm install
 
 ### 2. Environment Configuration
 
-The `.env` file is already configured in `/backend/.env` with:
+Create a private `backend/.env` file for local development. Do not commit credentials.
 
 ```
-DATABASE_URL=postgresql://neondb_owner:npg_TnUizRlZ6D7W@ep-green-term-awhyorsd.c-12.us-east-1.aws.neon.tech/neondb?sslmode=require
+DATABASE_URL=<your private PostgreSQL connection string>
 PORT=4000
 NODE_ENV=development
-JWT_SECRET=jbr_electrical_secret_key_2024_secure_production_key
+JWT_SECRET=<a private randomly generated secret of at least 32 characters>
 ```
 
-### 3. Automated Setup (Recommended)
+### 3. Automated Setup (New local database only)
 
-Run the complete setup with a single command:
+This command pushes the schema and seeds demo data. The seed clears all existing records; never run it against a database containing data or a production database. It also requires an explicit destructive-seed opt-in.
 
 ```bash
-npm run setup
+ALLOW_DESTRUCTIVE_SEED=true npm run setup
 ```
 
 This will:
@@ -58,7 +58,10 @@ npm run prisma:generate
 # Push schema to database (creates all tables)
 npm run prisma:push
 
-# Seed initial data
+# Seed a disposable development database only; this deletes existing records
+# Bash
+export ALLOW_DESTRUCTIVE_SEED=true
+# PowerShell: $env:ALLOW_DESTRUCTIVE_SEED = 'true'
 npm run seed
 ```
 
@@ -104,31 +107,9 @@ npm run seed
 
 ---
 
-## Test Credentials
+## Demo data
 
-After setup, use these credentials for testing:
-
-### Admin Account
-- **Email**: admin@jbrelectrical.com
-- **Password**: Password123!
-- **Role**: Administrator
-
-### Staff Account
-- **Email**: staff@jbrelectrical.com
-- **Password**: Password123!
-- **Role**: Staff
-
-### Delivery Account
-- **Email**: delivery@jbrelectrical.com
-- **Password**: Password123!
-- **Role**: Delivery Boy
-
-### Customer Accounts
-- **Email**: customer1@jbrelectrical.com through customer5@jbrelectrical.com
-- **Password**: Password123!
-- **Role**: Customer
-
----
+The seed script creates demonstration users and deletes all existing records. Use it only with a disposable development database; never use its accounts in production.
 
 ## Running the Application
 
@@ -245,12 +226,12 @@ PORT=5000 npm run dev
 
 ## Security Best Practices
 
-1. **Never commit `.env` file** - It contains secrets
-2. **Rotate JWT_SECRET** - Change in production
-3. **Use HTTPS** - Always use SSL/TLS in production
-4. **Validate Input** - All endpoints validate user input
-5. **Hash Passwords** - Using Argon2 algorithm
-6. **Audit Logging** - Track all user actions
+1. **Rotate exposed credentials** - Secrets previously committed in documentation must be rotated; deleting them from the current files does not remove them from Git history.
+2. **Never commit `.env` files** - Store production secrets in the hosting provider's secret manager.
+3. **Use HTTPS** - Always use SSL/TLS in production.
+4. **Validate input** - Review every write route; validation coverage is not yet comprehensive.
+5. **Hash passwords** - The current authentication service uses bcrypt.
+6. **Audit logging** - Track sensitive user actions.
 
 ---
 

@@ -25,7 +25,7 @@ export function CustomerOrders() {
   useEffect(() => {
     async function load() {
       try {
-        const response = await api.get<Order[]>('/api/orders');
+        const response = await api.get<Order[]>('/orders');
         setOrders(response.data);
       } catch {
         setError('Unable to load orders.');

@@ -47,7 +47,7 @@ export function CustomerOrderDetails() {
     if (!id) return;
     async function load() {
       try {
-        const response = await api.get<Order>(`/api/orders/${id}`);
+        const response = await api.get<Order>(`/orders/${id}`);
         setOrder(response.data);
       } catch {
         setError('Unable to load order details.');
@@ -64,7 +64,7 @@ export function CustomerOrderDetails() {
     if (!id || !canCancel) return;
     setCancelling(true);
     try {
-      await api.post(`/api/orders/${id}/cancel`, { reason: 'Customer requested cancellation' });
+      await api.post(`/orders/${id}/cancel`, { reason: 'Customer requested cancellation' });
       navigate(0);
     } catch {
       setError('Could not cancel this order.');

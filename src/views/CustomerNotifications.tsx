@@ -17,7 +17,7 @@ export function CustomerNotifications() {
   useEffect(() => {
     async function load() {
       try {
-        const response = await api.get<Notification[]>('/api/account/notifications');
+        const response = await api.get<Notification[]>('/account/notifications');
         setNotifications(response.data);
       } catch {
         setError('Unable to load notifications.');

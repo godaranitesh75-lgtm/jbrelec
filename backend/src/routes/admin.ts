@@ -296,13 +296,32 @@ adminRouter.post('/deliveries/:id/assign', async (req: AuthenticatedRequest, res
 
     const delivery = await prisma.delivery.findUnique({ where: { id: req.params.id }, include: { order: true } });
     if (!delivery) return res.status(404).json({ message: 'Delivery not found' });
+    if (delivery.order.status === 'CANCELLED') {
+      return res.status(409).json({ message: 'A cancelled order cannot be assigned for delivery.' });
+    }
 
     const deliveryBoy = await prisma.deliveryBoyProfile.findUnique({ where: { id: deliveryBoyId } });
     if (!deliveryBoy) return res.status(404).json({ message: 'Delivery boy not found' });
 
-    const updated = await prisma.delivery.update({
-      where: { id: delivery.id },
-      data: { deliveryBoyId: deliveryBoy.id, status: 'ASSIGNED', assignedAt: new Date() },
+    const updated = await prisma.$transaction(async (transaction) => {
+      const assigned = await transaction.delivery.update({
+        where: { id: delivery.id },
+        data: { deliveryBoyId: deliveryBoy.id, status: 'ASSIGNED', assignedAt: new Date() },
+      });
+      await transaction.order.update({
+        where: { id: delivery.orderId },
+        data: {
+          status: 'ASSIGNED',
+          statusHistory: {
+            create: {
+              status: 'ASSIGNED',
+              changedById: req.user!.id,
+              note: 'Delivery assigned',
+            },
+          },
+        },
+      });
+      return assigned;
     });
 
     await createAudit({ actorId: req.user!.id, actorRole: req.user!.role, action: 'ASSIGN_DELIVERY', entityType: 'Delivery', entityId: updated.id, metadata: { deliveryBoyId } });

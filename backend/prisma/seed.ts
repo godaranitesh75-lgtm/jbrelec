@@ -1,7 +1,15 @@
+import 'dotenv/config';
 import { prisma } from '../src/libs/prisma.js';
 import { hashPassword } from '../src/services/auth.js';
 
 async function run() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('The development seed deletes existing records and cannot run in production.');
+  }
+  if (process.env.ALLOW_DESTRUCTIVE_SEED !== 'true') {
+    throw new Error('Seeding deletes existing records. Set ALLOW_DESTRUCTIVE_SEED=true only for a disposable development database.');
+  }
+
   await prisma.notification.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.orderStatusHistory.deleteMany();
@@ -113,21 +121,40 @@ async function run() {
     const customerProfile = customer.customerProfile;
     if (!customerProfile) throw new Error('Missing customer profile');
     const address = await prisma.address.create({ data: { customerId: customerProfile.id, label: 'Home Address', line1: `123${index} Main Street`, city: 'Hyderabad', state: 'Telangana', postalCode: '500002', country: 'India', latitude: 17.3850, longitude: 78.4867, isDefault: true } });
-    await prisma.order.create({
-      data: {
-        orderNumber: `JBR-ORD-10${index + 1}`,
-        customerId: customerProfile.id,
-        status: index === 0 ? 'CONFIRMED' : 'PENDING',
-        subtotal: 210,
-        tax: 25.2,
-        deliveryFee: 49,
-        total: 284.2,
-        shippingAddressId: address.id,
-        items: { create: [{ productId: products[index].id, quantity: 2, unitPrice: products[index].salePrice ?? products[index].price, total: 2 * (products[index].salePrice ?? products[index].price) }] },
-        payment: { create: { provider: 'MANUAL', amount: 284.2, status: 'PENDING' } },
-        delivery: { create: { status: index === 0 ? 'ASSIGNED' : 'UNASSIGNED', deliveryLocation: { city: address.city, state: address.state, postalCode: address.postalCode, latitude: address.latitude, longitude: address.longitude }, deliveryBoyId: index === 0 ? (await prisma.deliveryBoyProfile.findFirst())?.id : undefined } },
-        statusHistory: { create: [{ status: 'PENDING', changedById: customer.id, note: 'Order created for seed data' }] },
-      },
+    const product = products[index];
+    const quantity = 2;
+    const unitPrice = product.salePrice ?? product.price;
+    const subtotal = unitPrice * quantity;
+    const tax = Number((subtotal * 0.12).toFixed(2));
+    const deliveryFee = 49;
+    const total = Number((subtotal + tax + deliveryFee).toFixed(2));
+    const orderStatus = index === 0 ? 'ASSIGNED' : 'PENDING';
+
+    await prisma.$transaction(async (transaction) => {
+      await transaction.order.create({
+        data: {
+          orderNumber: `JBR-ORD-10${index + 1}`,
+          customerId: customerProfile.id,
+          status: orderStatus,
+          subtotal,
+          tax,
+          deliveryFee,
+          total,
+          shippingAddressId: address.id,
+          items: { create: [{ productId: product.id, quantity, unitPrice, total: unitPrice * quantity }] },
+          payment: { create: { provider: 'MANUAL', amount: total, status: 'PENDING' } },
+          delivery: { create: { status: index === 0 ? 'ASSIGNED' : 'UNASSIGNED', deliveryLocation: { city: address.city, state: address.state, postalCode: address.postalCode, latitude: address.latitude, longitude: address.longitude }, deliveryBoyId: index === 0 ? (await transaction.deliveryBoyProfile.findFirst())?.id : undefined } },
+          statusHistory: { create: [{ status: orderStatus, changedById: customer.id, note: 'Order created for seed data' }] },
+        },
+      });
+      await transaction.inventory.update({
+        where: { productId: product.id },
+        data: { available: { decrement: quantity }, reserved: { increment: quantity } },
+      });
+      await transaction.product.update({
+        where: { id: product.id },
+        data: { stock: { decrement: quantity } },
+      });
     });
   }));
 

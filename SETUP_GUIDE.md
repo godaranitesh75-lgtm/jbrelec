@@ -8,7 +8,7 @@ JBR Electrical is a professional e-commerce platform for electrical products and
 - 👤 Customer accounts and profiles
 - 📦 Order management system
 - 🚚 Real-time delivery tracking
-- 💳 Payment processing
+- 🧾 Manual payment records (no online payment gateway)
 - 📱 Responsive design
 
 ---
@@ -36,15 +36,18 @@ cd ..
 
 ```bash
 cd backend
+export ALLOW_DESTRUCTIVE_SEED=true
 npm run setup
 cd ..
 ```
 
-This automatically:
+For a new local database only: `npm run setup` also seeds demo data, and seeding deletes all existing records. Do not run it against a database containing data. In PowerShell, set `$env:ALLOW_DESTRUCTIVE_SEED = 'true'` before running the command.
+
+This sets up the local schema and demo data:
 - Generates Prisma client
 - Creates database schema
 - Seeds initial data
-- Creates test accounts
+- Creates demo accounts
 
 ### Step 3: Start Development Servers
 
@@ -135,18 +138,9 @@ the frontend environment.
 
 ---
 
-## Test Accounts
+## Demo data
 
-After `npm run setup`, use these credentials:
-
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | admin@jbrelectrical.com | Password123! |
-| Staff | staff@jbrelectrical.com | Password123! |
-| Delivery | delivery@jbrelectrical.com | Password123! |
-| Customer | customer1@jbrelectrical.com | Password123! |
-
----
+The seed script creates demonstration users and deletes all existing records. Use it only with a disposable development database; never use its accounts in production.
 
 ## Available Scripts
 
@@ -166,8 +160,8 @@ npm run typecheck    # Check TypeScript types
 npm run dev          # Start dev server with auto-reload
 npm run build        # Build TypeScript to JavaScript
 npm start            # Run production build
-npm run setup        # Complete database setup
-npm run seed         # Seed database with test data
+npm run setup        # Schema push + destructive demo seed; local development only
+npm run seed         # Deletes existing records before creating demo data
 npm run prisma:*     # Prisma CLI commands
 ```
 
@@ -358,13 +352,13 @@ npm run typecheck
 
 ## Security Checklist
 
-- ✅ Environment variables secured
-- ✅ Passwords hashed with Argon2
+- ✅ Environment variables are configurable; rotate any credentials previously committed in documentation
+- ✅ Passwords hashed with bcrypt
 - ✅ JWT tokens for authentication
 - ✅ CORS enabled for frontend
-- ✅ Input validation on all endpoints
+- ⚠️ Input validation exists but needs a route-by-route production review
 - ✅ SQL injection prevention (Prisma ORM)
-- ✅ Rate limiting ready to implement
+- ✅ API and authentication rate limits enabled
 - ✅ Audit logging enabled
 
 ---

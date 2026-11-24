@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useState, useEffect, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -20,20 +20,42 @@ import {
 import { GlobalSearchProvider } from './contexts/GlobalSearchContext.tsx';
 import { useGlobalSearch } from './hooks/use-global-search.ts';
 import { useAuth } from './hooks/use-auth.ts';
+import { CheckoutModal } from './components/CheckoutModal.tsx';
 
 interface Product {
   id: string;
   name: string;
   brand: string;
+  category: string;
   model: string;
-  specification: string;
-  size: string;
-  unit: string;
+  specifications: Record<string, unknown> | null;
   price: string;
-  gst: string;
-  stock: string;
+  stock: number;
   images: string[];
   description: string;
+}
+
+interface CartItem {
+  productId: string;
+  item: string;
+  qty: number;
+}
+
+function readStoredCart(): CartItem[] {
+  try {
+    const stored: unknown = JSON.parse(localStorage.getItem('jbr_cart') ?? '[]');
+    if (!Array.isArray(stored)) return [];
+    return stored.filter((item): item is CartItem =>
+      typeof item === 'object' &&
+      item !== null &&
+      typeof item.productId === 'string' &&
+      typeof item.item === 'string' &&
+      Number.isInteger(item.qty) &&
+      item.qty > 0
+    );
+  } catch {
+    return [];
+  }
 }
 
 const whatsappPhone = '916377374179';
@@ -59,14 +81,16 @@ function AppInner() {
   const [submitted, setSubmitted] = useState(false);
   const { query, setQuery } = useGlobalSearch();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [quoteName, setQuoteName] = useState('');
   const [quotePhone, setQuotePhone] = useState('');
   const [quoteRequirement, setQuoteRequirement] = useState('');
   const [quoteAddress, setQuoteAddress] = useState('');
   const [quoteShopTime, setQuoteShopTime] = useState('');
 
-  const [cart, setCart] = useState<{ item: string; qty: number }[]>([]);
+  const [cart, setCart] = useState<CartItem[]>(readStoredCart);
   const [cartOpen, setCartOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [productDetailOpen, setProductDetailOpen] = useState(false);
@@ -92,18 +116,16 @@ function AppInner() {
         if (!Array.isArray(data.products)) {
           throw new Error('The product service returned an invalid response.');
         }
-        const mapped: Product[] = data.products.map((p: { id: string; name: string; brand?: { name: string }; sku?: string; description?: string; specifications?: Record<string, unknown>; price?: number; stock?: number; images?: string[] }) => ({
+        const mapped: Product[] = data.products.map((p: { id: string; name: string; brand?: { name: string }; category?: { name: string }; sku?: string; description?: string; specifications?: Record<string, unknown> | null; price?: number; salePrice?: number | null; stock?: number; inventory?: { available: number } | null; images?: string[] }) => ({
           id: p.id,
           name: p.name,
           brand: p.brand?.name || '',
+          category: p.category?.name || '',
           model: p.sku || '',
-          specification: p.specifications ? JSON.stringify(p.specifications) : '',
-          size: '',
-          unit: '',
-          price: String(p.price ?? ''),
-          gst: '',
-          stock: String(p.stock ?? ''),
-          images: p.images || [],
+          specifications: p.specifications ?? null,
+          price: String(p.salePrice ?? p.price ?? ''),
+          stock: p.inventory?.available ?? 0,
+          images: Array.isArray(p.images) ? p.images : [],
           description: p.description || '',
         }));
         setDbProducts(mapped);
@@ -118,13 +140,17 @@ function AppInner() {
   }, []);
 
   useEffect(() => {
-    const modalOpen = cartOpen || quoteOpen || productDetailOpen;
+    localStorage.setItem('jbr_cart', JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    const modalOpen = cartOpen || checkoutOpen || quoteOpen || productDetailOpen;
     const previousOverflow = document.body.style.overflow;
     if (modalOpen) document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previousOverflow;
     };
-  }, [cartOpen, quoteOpen, productDetailOpen]);
+  }, [cartOpen, checkoutOpen, quoteOpen, productDetailOpen]);
 
   useEffect(() => {
     setSelectedImageIndex(0);
@@ -137,41 +163,44 @@ function AppInner() {
 
   const totalItems = cart.reduce((sum, c) => sum + c.qty, 0);
 
-  function addToCart(item: string) {
+  function addToCart(product: Product) {
     setCart((prev) => {
-      const existing = prev.find((c) => c.item === item);
-      if (existing) return prev.map((c) => c.item === item ? { ...c, qty: c.qty + 1 } : c);
-      return [...prev, { item, qty: 1 }];
+      const existing = prev.find((c) => c.productId === product.id);
+      if (product.stock <= (existing?.qty ?? 0)) return prev;
+      if (existing) return prev.map((c) => c.productId === product.id ? { ...c, qty: c.qty + 1 } : c);
+      return [...prev, { productId: product.id, item: product.name, qty: 1 }];
     });
   }
 
-  function decreaseQty(item: string) {
+  function decreaseQty(productId: string) {
     setCart((prev) => {
-      const existing = prev.find((c) => c.item === item);
+      const existing = prev.find((c) => c.productId === productId);
       if (!existing) return prev;
-      if (existing.qty <= 1) return prev.filter((c) => c.item !== item);
-      return prev.map((c) => c.item === item ? { ...c, qty: c.qty - 1 } : c);
+      if (existing.qty <= 1) return prev.filter((c) => c.productId !== productId);
+      return prev.map((c) => c.productId === productId ? { ...c, qty: c.qty - 1 } : c);
     });
   }
 
-  function removeFromCart(item: string) {
-    setCart((prev) => prev.filter((c) => c.item !== item));
+  function removeFromCart(productId: string) {
+    setCart((prev) => prev.filter((c) => c.productId !== productId));
   }
 
-  function getQty(item: string) {
-    return cart.find((c) => c.item === item)?.qty ?? 0;
+  function getQty(productId: string) {
+    return cart.find((c) => c.productId === productId)?.qty ?? 0;
   }
 
-  function setQty(item: string, value: number) {
-    const qty = Math.max(0, Number(value) || 0);
+  function setQty(productId: string, value: number) {
+    const product = dbProducts.find((candidate) => candidate.id === productId);
+    const qty = Math.min(product?.stock ?? 0, Math.max(0, Number(value) || 0));
     setCart((prev) => {
-      const existing = prev.find((c) => c.item === item);
+      const existing = prev.find((c) => c.productId === productId);
       if (!existing) {
         if (qty <= 0) return prev;
-        return [...prev, { item, qty }];
+        if (!product) return prev;
+        return [...prev, { productId, item: product.name, qty }];
       }
-      if (qty <= 0) return prev.filter((c) => c.item !== item);
-      return prev.map((c) => c.item === item ? { ...c, qty } : c);
+      if (qty <= 0) return prev.filter((c) => c.productId !== productId);
+      return prev.map((c) => c.productId === productId ? { ...c, item: product?.name ?? c.item, qty } : c);
     });
   }
 
@@ -509,7 +538,7 @@ function AppInner() {
                   );
                 })
                 .map((product) => {
-                const qty = getQty(product.name);
+                const qty = getQty(product.id);
                 const inCart = qty > 0;
                 return (
                   <div
@@ -544,7 +573,7 @@ function AppInner() {
                       </span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                         <button
-                          onClick={(e) => { e.stopPropagation(); decreaseQty(product.name); }}
+                          onClick={(e) => { e.stopPropagation(); decreaseQty(product.id); }}
                           disabled={qty === 0}
                           className="qty-button minus"
                           style={{ opacity: qty === 0 ? 0.4 : 1 }}
@@ -564,31 +593,32 @@ function AppInner() {
                           }}
                           onBlur={(e) => {
                             const val = parseInt(e.currentTarget.value) || 0;
-                            setQty(product.name, val);
+                            setQty(product.id, val);
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               const val = parseInt((e.target as HTMLInputElement).value) || 0;
-                              setQty(product.name, val);
+                              setQty(product.id, val);
                               (e.target as HTMLInputElement).blur();
                             }
                           }}
                           style={{ width: 28, textAlign: 'center', border: 'none', background: 'transparent', fontSize: 14, fontWeight: 800, color: 'var(--navy)', padding: 0 }}
                         />
                         <button
-                          onClick={(e) => { e.stopPropagation(); addToCart(product.name); }}
+                          onClick={(e) => { e.stopPropagation(); addToCart(product); }}
+                          disabled={product.stock <= qty}
+                          aria-label={product.stock <= 0 ? 'Out of stock' : 'Add one to cart'}
                           className="qty-button plus"
                         >
                           <Plus size={11} />
                         </button>
                       </div>
                     </div>
-                    {(product.description || product.price) && (
-                      <div className="product-card-meta">
-                        {product.description && <span>{product.description}</span>}
-                        {product.price && <span className="product-card-price">Price: ₹{product.price}</span>}
-                      </div>
-                    )}
+                    <div className="product-card-meta">
+                      {product.description && <span>{product.description}</span>}
+                      {product.price && <span className="product-card-price">Price: ₹{product.price}</span>}
+                      <span>{product.stock > 0 ? `${product.stock} in stock` : 'Out of stock'}</span>
+                    </div>
                   </div>
                 );
               })}
@@ -597,12 +627,12 @@ function AppInner() {
         </section>
       </main>
 
-      {/* ENQUIRY CART MODAL */}
+      {/* SHOPPING CART MODAL */}
       {cartOpen && (
         <div className="modal-backdrop modal-backdrop--scrollable" onClick={() => setCartOpen(false)}>
           <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Enquiry Cart ({cart.length} items)</h2>
+              <h2>Shopping Cart ({cart.length} items)</h2>
               <button onClick={() => setCartOpen(false)} className="modal-close">✕</button>
             </div>
 
@@ -611,13 +641,13 @@ function AppInner() {
             ) : (
               <>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 20 }}>
-                  {cart.map(({ item, qty }) => (
-                    <div key={item} className="cart-item">
+                  {cart.map(({ productId, item, qty }) => (
+                    <div key={productId} className="cart-item">
                       <span className="cart-item-name">{item}</span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        <button onClick={() => decreaseQty(item)} className="qty-button minus"><Minus size={13} /></button>
+                        <button onClick={() => decreaseQty(productId)} className="qty-button minus"><Minus size={13} /></button>
                         <input
-                          key={`${item}-${qty}`}
+                          key={`${productId}-${qty}`}
                           className="qty-value"
                           type="text"
                           inputMode="numeric"
@@ -628,19 +658,19 @@ function AppInner() {
                           }}
                           onBlur={(e) => {
                             const val = parseInt(e.currentTarget.value) || 0;
-                            setQty(item, val);
+                            setQty(productId, val);
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               const val = parseInt((e.target as HTMLInputElement).value) || 0;
-                              setQty(item, val);
+                              setQty(productId, val);
                               (e.target as HTMLInputElement).blur();
                             }
                           }}
                           style={{ width: 28, textAlign: 'center', border: 'none', background: 'transparent', fontSize: 14, fontWeight: 800, color: 'var(--navy)', padding: 0 }}
                         />
-                        <button onClick={() => addToCart(item)} className="qty-button plus"><Plus size={13} /></button>
-                        <button onClick={() => removeFromCart(item)} style={{ height: 28, padding: '0 10px', borderRadius: 6, border: 'none', background: '#e11d48', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, color: 'white', fontSize: 11, fontWeight: 700, marginLeft: 4 }}><Trash2 size={12} /> Delete</button>
+                        <button onClick={() => { const product = dbProducts.find((candidate) => candidate.id === productId); if (product) addToCart(product); }} className="qty-button plus"><Plus size={13} /></button>
+                        <button onClick={() => removeFromCart(productId)} style={{ height: 28, padding: '0 10px', borderRadius: 6, border: 'none', background: '#e11d48', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, color: 'white', fontSize: 11, fontWeight: 700, marginLeft: 4 }}><Trash2 size={12} /> Delete</button>
                       </div>
                     </div>
                   ))}
@@ -677,8 +707,11 @@ function AppInner() {
 
                 <div className="cart-actions">
                   <p className="whatsapp-pdf-note"><span style={{ color: 'orange' }}>NOTE: </span>Please attach the downloaded PDF on WhatsApp. PDF file will download automatically. </p>
+                  <button onClick={() => { setCartOpen(false); setCheckoutOpen(true); }} className="button button-orange" disabled={cart.length === 0}>
+                    <ShoppingCart size={15} /> Place Order
+                  </button>
                   <button onClick={whatsappEnquiry} className="button button-navy">
-                    <MessageCircle size={15} /> Order Now
+                    <MessageCircle size={15} /> Send order request on WhatsApp
                   </button>
                   <button onClick={sendEnquiry} className="button button-orange">
                     <ArrowRight size={15} /> Send via Email
@@ -691,6 +724,29 @@ function AppInner() {
             )}
           </div>
         </div>
+      )}
+
+      {checkoutOpen && (
+        <CheckoutModal
+          isCustomer={user?.role === 'CUSTOMER'}
+          items={cart.map(({ productId, item, qty }) => {
+            const product = dbProducts.find((candidate) => candidate.id === productId);
+            const unitPrice = product ? Number(product.price) : NaN;
+            return {
+              productId,
+              name: item,
+              quantity: qty,
+              unitPrice: Number.isFinite(unitPrice) ? unitPrice : null,
+            };
+          })}
+          onClose={() => setCheckoutOpen(false)}
+          onOrderPlaced={(orderId) => {
+            setCart([]);
+            localStorage.removeItem('jbr_cart');
+            setCheckoutOpen(false);
+            navigate(`/account/orders/${orderId}`);
+          }}
+        />
       )}
 
       {/* PRODUCT DETAIL MODAL */}
@@ -736,11 +792,30 @@ function AppInner() {
 
               <div style={{ display: 'flex', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
                 {selectedProduct.price && <span style={{ background: '#fef3c7', padding: '4px 10px', borderRadius: 6, fontWeight: 700, color: '#92400e', fontSize: 12 }}>₹{selectedProduct.price}</span>}
+                {selectedProduct.brand && <span>Brand: {selectedProduct.brand}</span>}
+                {selectedProduct.category && <span>Category: {selectedProduct.category}</span>}
+                {selectedProduct.model && <span>SKU: {selectedProduct.model}</span>}
+                <span>{selectedProduct.stock > 0 ? `${selectedProduct.stock} in stock` : 'Out of stock'}</span>
               </div>
 
+              {selectedProduct.specifications && Object.keys(selectedProduct.specifications).length > 0 && (
+                <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 12px', margin: '16px 0 0', fontSize: 12 }}>
+                  {Object.entries(selectedProduct.specifications).map(([key, value]) => (
+                    <div key={key} style={{ display: 'contents' }}>
+                      <dt style={{ color: '#6b7f8c', fontWeight: 700 }}>{key}</dt>
+                      <dd style={{ margin: 0, color: 'var(--navy)' }}>
+                        {typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
+                          ? String(value)
+                          : JSON.stringify(value)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+
               <div style={{ marginTop: 18, display: 'flex', gap: 10 }}>
-                <button onClick={() => { addToCart(selectedProduct.name); closeProductDetail(); }} className="button button-navy" style={{ flex: 1, justifyContent: 'center' }}>
-                  <ShoppingCart size={15} /> Add to Enquiry Cart
+                <button onClick={() => { addToCart(selectedProduct); closeProductDetail(); }} className="button button-navy" style={{ flex: 1, justifyContent: 'center' }} disabled={selectedProduct.stock <= getQty(selectedProduct.id)}>
+                  <ShoppingCart size={15} /> Add to Cart
                 </button>
               </div>
             </div>

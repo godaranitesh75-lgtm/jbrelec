@@ -75,13 +75,13 @@ export function AdminProducts() {
       const data = await res.json();
       const brandList = data.brands || [];
       setBrands(brandList);
-      if (brandList.length > 0 && !defaultBrandId) {
-        setDefaultBrandId(brandList[0].id);
+      if (brandList.length > 0) {
+        setDefaultBrandId((current) => current || brandList[0].id);
       }
     } catch (err) {
       console.error('Failed to load brands', err);
     }
-  }, [defaultBrandId]);
+  }, []);
 
   useEffect(() => {
     if (!user || user.role !== 'ADMIN') {
@@ -91,7 +91,7 @@ export function AdminProducts() {
     loadCategories();
     loadBrands();
     loadProducts();
-  }, [user, navigate]);
+  }, [user, navigate, loadBrands]);
 
   async function loadCategories() {
     try {

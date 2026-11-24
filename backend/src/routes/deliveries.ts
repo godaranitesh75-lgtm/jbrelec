@@ -1,3 +1,4 @@
+import type { DeliveryStatus, OrderStatus } from '@prisma/client';
 import { Router } from 'express';
 import type { AuthenticatedRequest } from '../types.js';
 import { prisma } from '../libs/prisma.js';
@@ -8,6 +9,31 @@ import { io } from '../libs/socket.js';
 export const deliveryRouter = Router();
 
 deliveryRouter.use(authenticate);
+
+const deliveryStatuses = ['UNASSIGNED', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'ON_THE_WAY', 'ARRIVED', 'DELIVERED', 'FAILED', 'CANCELLED'] as const;
+const orderStatusByDeliveryStatus: Partial<Record<DeliveryStatus, OrderStatus>> = {
+  PICKED_UP: 'PICKED_UP',
+  ON_THE_WAY: 'OUT_FOR_DELIVERY',
+  ARRIVED: 'OUT_FOR_DELIVERY',
+  DELIVERED: 'DELIVERED',
+};
+const allowedDeliveryTransitions: Record<DeliveryStatus, readonly DeliveryStatus[]> = {
+  UNASSIGNED: ['ASSIGNED'],
+  ASSIGNED: ['ACCEPTED', 'FAILED'],
+  ACCEPTED: ['PICKED_UP', 'FAILED'],
+  PICKED_UP: ['ON_THE_WAY', 'FAILED'],
+  ON_THE_WAY: ['ARRIVED', 'DELIVERED', 'FAILED'],
+  ARRIVED: ['ON_THE_WAY', 'DELIVERED', 'FAILED'],
+  DELIVERED: [],
+  FAILED: [],
+  CANCELLED: [],
+};
+
+class DeliveryStatusConflict extends Error {}
+
+function isDeliveryStatus(value: unknown): value is DeliveryStatus {
+  return typeof value === 'string' && deliveryStatuses.includes(value as (typeof deliveryStatuses)[number]);
+}
 
 deliveryRouter.get('/:id', async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -70,8 +96,8 @@ deliveryRouter.post('/:id/status', async (req: AuthenticatedRequest, res, next) 
     const user = req.user;
     if (!user) return res.status(401).json({ message: 'Unauthorized' });
 
-    const { status } = req.body;
-    if (!status) return res.status(400).json({ message: 'Status is required' });
+    const status: unknown = req.body?.status;
+    if (!isDeliveryStatus(status)) return res.status(400).json({ message: 'Invalid delivery status' });
 
     const delivery = await prisma.delivery.findUnique({ where: { id: req.params.id } });
     if (!delivery) return res.status(404).json({ message: 'Delivery not found' });
@@ -81,9 +107,76 @@ deliveryRouter.post('/:id/status', async (req: AuthenticatedRequest, res, next) 
     const canUpdate = isAssignedDeliveryBoy || ['ADMIN', 'STAFF'].includes(user.role);
     if (!canUpdate) return res.status(403).json({ message: 'Forbidden' });
 
-    const updated = await prisma.delivery.update({
-      where: { id: delivery.id },
-      data: { status, updatedAt: new Date(), ...(status === 'PICKED_UP' ? { pickedUpAt: new Date() } : {}), ...(status === 'DELIVERED' ? { deliveredAt: new Date() } : {}) },
+    if (delivery.status === status) return res.json(delivery);
+    if (!allowedDeliveryTransitions[delivery.status].includes(status)) {
+      return res.status(400).json({ message: `Cannot change delivery status from ${delivery.status} to ${status}.` });
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const deliveryUpdate = await tx.delivery.updateMany({
+        where: { id: delivery.id, status: delivery.status },
+        data: {
+          status,
+          updatedAt: new Date(),
+          ...(status === 'PICKED_UP' ? { pickedUpAt: new Date() } : {}),
+          ...(status === 'DELIVERED' ? { deliveredAt: new Date() } : {}),
+        },
+      });
+      if (deliveryUpdate.count !== 1) {
+        throw new DeliveryStatusConflict('Delivery status changed. Refresh and try again.');
+      }
+
+      const orderStatus = orderStatusByDeliveryStatus[status];
+      if (orderStatus) {
+        const order = await tx.order.findUnique({
+          where: { id: delivery.orderId },
+          include: { items: true },
+        });
+        if (!order || order.status === 'CANCELLED') {
+          throw new DeliveryStatusConflict('A cancelled order cannot progress through delivery.');
+        }
+
+        await tx.order.update({
+          where: { id: order.id },
+          data: {
+            status: orderStatus,
+            statusHistory: {
+              create: {
+                status: orderStatus,
+                changedById: user.id,
+                note: `Delivery status changed to ${status}`,
+              },
+            },
+          },
+        });
+
+        if (status === 'DELIVERED') {
+          for (const item of order.items) {
+            const inventoryUpdate = await tx.inventory.updateMany({
+              where: { productId: item.productId, reserved: { gte: item.quantity } },
+              data: { reserved: { decrement: item.quantity }, sold: { increment: item.quantity } },
+            });
+            if (inventoryUpdate.count !== 1) {
+              throw new Error(`Reserved inventory for ${item.productId} could not be finalized.`);
+            }
+          }
+        }
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorId: user.id,
+          actorRole: user.role,
+          action: 'UPDATE_DELIVERY_STATUS',
+          entityType: 'Delivery',
+          entityId: delivery.id,
+          metadata: { status },
+        },
+      });
+
+      const currentDelivery = await tx.delivery.findUnique({ where: { id: delivery.id } });
+      if (!currentDelivery) throw new Error('Updated delivery could not be loaded.');
+      return currentDelivery;
     });
 
     io?.to(`order:${delivery.orderId}`).emit('deliveryStatusUpdated', {
@@ -97,9 +190,11 @@ deliveryRouter.post('/:id/status', async (req: AuthenticatedRequest, res, next) 
       status: updated.status,
     });
 
-    await createAudit({ actorId: user.id, actorRole: user.role, action: 'UPDATE_DELIVERY_STATUS', entityType: 'Delivery', entityId: updated.id, metadata: { status } });
     return res.json(updated);
   } catch (error) {
+    if (error instanceof DeliveryStatusConflict) {
+      return res.status(409).json({ message: error.message });
+    }
     next(error);
   }
 });

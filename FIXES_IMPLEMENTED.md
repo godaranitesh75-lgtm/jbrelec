@@ -2,7 +2,7 @@
 
 ## Summary
 
-Complete professional setup and fixes applied to make the JBR Electrical e-commerce platform production-ready with proper database management, security, and deployment guidelines.
+This document records prior implementation notes; it is not a production-readiness guarantee. Confirm the deployment checklist and rotate previously exposed credentials before using a production environment.
 
 ---
 
@@ -34,13 +34,12 @@ Complete professional setup and fixes applied to make the JBR Electrical e-comme
 ### 4. Seed Data ✅
 - **File**: `backend/prisma/seed.ts`
 - **Includes**:
-  - 8 brand entities
-  - 6 product categories
-  - 10+ sample products with inventory
-  - 3 staff members (admin, staff, delivery)
-  - 5+ test customers with carts and addresses
+  - 3 demo brands
+  - 3 product categories
+  - 4 sample products with inventory
+  - 2 demo administrators, 1 staff member, and 1 delivery account
+  - 5 demo customers and 2 sample addresses
   - Sample orders and delivery data
-  - Complete audit logging
 
 ### 5. NPM Scripts ✅
 - **File**: `backend/package.json`
@@ -53,7 +52,7 @@ Complete professional setup and fixes applied to make the JBR Electrical e-comme
 
 ## Backend Routes & APIs
 
-### Verified & Tested ✅
+### Route groups
 
 1. **Authentication** (`/api/auth`)
    - Register new customer
@@ -160,7 +159,7 @@ Complete professional setup and fixes applied to make the JBR Electrical e-comme
 ## Security Improvements
 
 ### 1. Authentication ✅
-- Argon2 password hashing
+- bcrypt password hashing
 - JWT token-based auth
 - Token expiration (7 days)
 - Secure secret key management
@@ -173,7 +172,7 @@ Complete professional setup and fixes applied to make the JBR Electrical e-comme
 
 ### 3. API ✅
 - CORS properly configured
-- Input validation on all endpoints
+- Input validation exists but needs a route-by-route review
 - Error handling without exposing internals
 - Authentication middleware
 
@@ -185,29 +184,9 @@ Complete professional setup and fixes applied to make the JBR Electrical e-comme
 
 ---
 
-## Test Credentials
+## Demo data
 
-After setup, use these credentials:
-
-```
-Admin
-Email: admin@jbrelectrical.com
-Password: Password123!
-
-Staff
-Email: staff@jbrelectrical.com
-Password: Password123!
-
-Delivery Boy
-Email: delivery@jbrelectrical.com
-Password: Password123!
-
-Customers (1-5)
-Email: customerX@jbrelectrical.com (X = 1-5)
-Password: Password123!
-```
-
----
+The seed creates demonstration accounts and deletes existing records. Use only a disposable development database; demo accounts must never be used in production.
 
 ## Before vs After
 
@@ -217,10 +196,10 @@ Password: Password123!
 | Environment | No .env file | Properly configured .env |
 | Documentation | Minimal | 3 comprehensive guides |
 | Frontend Pages | Basic styling | Professional design |
-| Security | Basic auth | Production-grade security |
+| Security | Basic auth | Baseline controls; production review still required |
 | Deployment | Not documented | Full deployment guide |
-| Monitoring | None | Complete monitoring setup |
-| Backup | Manual | Automated backup procedures |
+| Monitoring | Limited | Health endpoint and log guidance documented |
+| Backup | Manual | Provider backup guidance documented; verify configuration |
 
 ---
 
@@ -290,10 +269,10 @@ npm run prisma:push           # Push schema
 
 ## Next Actions
 
-1. ✅ Run `npm run setup` in backend/
+1. Run `npm run setup` only against a disposable local database, with `ALLOW_DESTRUCTIVE_SEED=true`
 2. ✅ Verify database connectivity
 3. ✅ Start development servers
-4. ✅ Test with provided credentials
+4. Test with local demo accounts only
 5. ✅ Customize contact information
 6. ✅ Add payment integration
 7. ✅ Configure email notifications
@@ -316,15 +295,15 @@ For issues or questions:
 
 | Component | Status | Last Updated |
 |-----------|--------|--------------|
-| Database | ✅ Production Ready | Aug 2024 |
-| Backend | ✅ Production Ready | Aug 2024 |
-| Frontend | ✅ Professional Design | Aug 2024 |
-| Documentation | ✅ Complete | Aug 2024 |
-| Security | ✅ Hardened | Aug 2024 |
+| Database | Implemented; deployment not verified | Updated |
+| Backend | Builds and tests pass; database integration not run | Updated |
+| Frontend | Builds and type checks pass | Updated |
+| Documentation | Setup and deployment notes available | Updated |
+| Security | Requires credential rotation and route-level review | Updated |
 
 ---
 
 **Version**: 1.0 Professional Edition
-**Status**: ✅ Production Ready
+**Status**: Review required before production
 **Last Updated**: August 2024
 **Maintained By**: JBR Electrical Development Team

@@ -20,7 +20,7 @@ export function CustomerAddresses() {
   useEffect(() => {
     async function load() {
       try {
-        const response = await api.get<Address[]>('/api/account/addresses');
+        const response = await api.get<Address[]>('/account/addresses');
         setAddresses(response.data);
       } catch {
         setError('Unable to load saved addresses.');

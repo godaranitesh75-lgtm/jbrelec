@@ -59,7 +59,7 @@ export function CustomerOrderTrack() {
 
     async function load() {
       try {
-        const response = await api.get<TrackingResponse>(`/api/orders/${id}/tracking`);
+        const response = await api.get<TrackingResponse>(`/orders/${id}/tracking`);
         setTracking(response.data);
       } catch {
         setError('Unable to load tracking information.');

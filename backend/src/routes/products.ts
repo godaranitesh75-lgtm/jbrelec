@@ -7,6 +7,14 @@ import { authenticate } from '../middleware/auth.js';
 const productCache = new Map<string, { data: unknown; expires: number }>();
 const CACHE_TTL = 5_000;
 
+function nonNegativeNumber(value: unknown): number | null {
+  if ((typeof value !== 'number' && typeof value !== 'string') || (typeof value === 'string' && !value.trim())) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
 export function clearProductCache() {
   productCache.clear();
 }
@@ -16,8 +24,12 @@ export const productRouter = Router();
 productRouter.get('/', async (req, res, next) => {
   try {
     const { page = '1', limit = '12', search, category, brand } = req.query;
-    const pageNumber = Math.max(1, Number(page));
-    const pageSize = Math.min(3000, Math.max(1, Number(limit)));
+    const requestedPage = Number(page);
+    const requestedLimit = Number(limit);
+    const pageNumber = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const pageSize = Number.isInteger(requestedLimit) && requestedLimit > 0
+      ? Math.min(3000, requestedLimit)
+      : 12;
 
     const cacheKey = `${pageNumber}:${pageSize}:${search || ''}:${category || ''}:${brand || ''}`;
     const cached = productCache.get(cacheKey);
@@ -46,12 +58,15 @@ productRouter.get('/', async (req, res, next) => {
 
     const products = await prisma.product.findMany({
       where,
-      include: { brand: { select: { name: true } }, category: { select: { name: true } } },
+      include: {
+        brand: { select: { name: true } },
+        category: { select: { name: true } },
+        inventory: { select: { available: true } },
+      },
       skip: (pageNumber - 1) * pageSize,
       take: pageSize,
       orderBy: { updatedAt: 'desc' },
     });
-
     const payload = { page: pageNumber, limit: pageSize, products };
     productCache.set(cacheKey, { data: payload, expires: Date.now() + CACHE_TTL });
     return res.json(payload);
@@ -63,8 +78,8 @@ productRouter.get('/', async (req, res, next) => {
 productRouter.get('/slug/:slug', async (req, res, next) => {
   try {
     const { slug } = req.params;
-    const product = await prisma.product.findUnique({
-      where: { slug },
+    const product = await prisma.product.findFirst({
+      where: { slug, status: 'ACTIVE' },
       include: { brand: true, category: true, inventory: true, variants: true },
     });
     if (!product) {
@@ -124,6 +139,8 @@ productRouter.get('/brands', async (req, res, next) => {
     next(error);
   }
 });
+
+productRouter.get('/ping', (_req, res) => res.json({ ping: 'pong' }));
 
 productRouter.post('/brands', authenticate, async (req: AuthenticatedRequest, res, next) => {
   try {
@@ -185,8 +202,8 @@ productRouter.delete('/brands/:id', authenticate, async (req: AuthenticatedReque
 productRouter.get('/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const product = await prisma.product.findUnique({
-      where: { id },
+    const product = await prisma.product.findFirst({
+      where: { id, status: 'ACTIVE' },
       include: { brand: true, category: true, inventory: true, variants: true },
     });
     if (!product) {
@@ -206,19 +223,35 @@ productRouter.post('/', authenticate, async (req: AuthenticatedRequest, res, nex
     }
 
     const { sku, name, slug, description, brandId, categoryId, images = [], price, salePrice, stock, specifications, status = 'ACTIVE' } = req.body;
-    if (!sku || !name || !slug || !brandId || !categoryId || price == null || stock == null) {
+    if (
+      typeof sku !== 'string' || !sku.trim() ||
+      typeof name !== 'string' || !name.trim() ||
+      typeof slug !== 'string' || !slug.trim() ||
+      typeof description !== 'string' ||
+      typeof brandId !== 'string' || !brandId ||
+      typeof categoryId !== 'string' || !categoryId
+    ) {
       return res.status(400).json({ message: 'Missing required product fields' });
     }
 
-    const numericPrice = Number(price);
-    const numericStock = Number(stock);
-    const numericSalePrice = salePrice == null || salePrice === '' ? undefined : Number(salePrice);
+    const numericPrice = nonNegativeNumber(price);
+    const numericStock = nonNegativeNumber(stock);
+    const hasSalePrice = salePrice != null && salePrice !== '';
+    const numericSalePrice = hasSalePrice ? nonNegativeNumber(salePrice) : undefined;
     if (
-      !Number.isFinite(numericPrice) || numericPrice < 0 ||
+      numericPrice === null ||
+      numericStock === null ||
       !Number.isInteger(numericStock) || numericStock < 0 ||
-      (numericSalePrice !== undefined && (!Number.isFinite(numericSalePrice) || numericSalePrice < 0))
+      (hasSalePrice && (numericSalePrice === null || numericSalePrice === undefined || numericSalePrice > numericPrice))
     ) {
-      return res.status(400).json({ message: 'Price and stock must be valid non-negative numbers.' });
+      return res.status(400).json({ message: 'Price and stock must be valid; stock must be a non-negative integer and sale price cannot exceed price.' });
+    }
+
+    if (!Array.isArray(images) || images.length > 5 || !images.every((image: unknown) => typeof image === 'string')) {
+      return res.status(400).json({ message: 'Products may have up to 5 image URLs.' });
+    }
+    if (!['ACTIVE', 'DRAFT', 'INACTIVE'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid product status.' });
     }
 
     let parsedSpecifications: Prisma.InputJsonValue | undefined;
@@ -232,13 +265,13 @@ productRouter.post('/', authenticate, async (req: AuthenticatedRequest, res, nex
 
     const product = await prisma.product.create({
       data: {
-        sku,
-        name,
-        slug,
+        sku: sku.trim(),
+        name: name.trim(),
+        slug: slug.trim(),
         description,
         brandId,
         categoryId,
-        images: Array.isArray(images) ? images.slice(0, 5) : [],
+        images,
         price: numericPrice,
         salePrice: numericSalePrice,
         stock: numericStock,
@@ -265,21 +298,91 @@ productRouter.put('/:id', authenticate, async (req: AuthenticatedRequest, res, n
     const { id } = req.params;
     const { sku, name, slug, description, brandId, categoryId, images, price, salePrice, stock, specifications, status } = req.body;
 
+    const currentProduct = await prisma.product.findUnique({
+      where: { id },
+      select: { id: true, price: true, salePrice: true },
+    });
+    if (!currentProduct) return res.status(404).json({ message: 'Product not found' });
+
+    let numericPrice: number | undefined;
+    if (price !== undefined) {
+      const parsedPrice = nonNegativeNumber(price);
+      if (parsedPrice === null) {
+        return res.status(400).json({ message: 'Price must be a non-negative number.' });
+      }
+      numericPrice = parsedPrice;
+    }
+
+    let numericSalePrice: number | null | undefined = undefined;
+    if (salePrice === null || salePrice === '') {
+      numericSalePrice = null;
+    } else if (salePrice !== undefined) {
+      const parsedSalePrice = nonNegativeNumber(salePrice);
+      if (parsedSalePrice === null) {
+        return res.status(400).json({ message: 'Sale price must be a non-negative number.' });
+      }
+      numericSalePrice = parsedSalePrice;
+    }
+    const finalPrice = numericPrice ?? currentProduct.price;
+    const finalSalePrice = salePrice === undefined ? currentProduct.salePrice : numericSalePrice;
+    if (finalSalePrice != null && finalSalePrice > finalPrice) {
+      return res.status(400).json({ message: 'Sale price cannot exceed price.' });
+    }
+
+    let numericStock: number | undefined;
+    if (stock !== undefined) {
+      const parsedStock = nonNegativeNumber(stock);
+      if (parsedStock === null || !Number.isInteger(parsedStock)) {
+        return res.status(400).json({ message: 'Stock must be a non-negative integer.' });
+      }
+      numericStock = parsedStock;
+    }
+
+    if (
+      (sku !== undefined && (typeof sku !== 'string' || !sku.trim())) ||
+      (name !== undefined && (typeof name !== 'string' || !name.trim())) ||
+      (slug !== undefined && (typeof slug !== 'string' || !slug.trim())) ||
+      (description !== undefined && typeof description !== 'string') ||
+      (brandId !== undefined && (typeof brandId !== 'string' || !brandId.trim())) ||
+      (categoryId !== undefined && (typeof categoryId !== 'string' || !categoryId.trim())) ||
+      (specifications !== undefined && specifications !== null && typeof specifications !== 'string')
+    ) {
+      return res.status(400).json({ message: 'Invalid product fields.' });
+    }
+
+    if (images !== undefined && (!Array.isArray(images) || images.length > 5 || !images.every((image: unknown) => typeof image === 'string'))) {
+      return res.status(400).json({ message: 'Products may have up to 5 image URLs.' });
+    }
+    if (status !== undefined && !['ACTIVE', 'DRAFT', 'INACTIVE'].includes(status)) {
+      return res.status(400).json({ message: 'Invalid product status.' });
+    }
+
     const updateData: Prisma.ProductUpdateInput = {};
-    if (sku !== undefined) updateData.sku = sku;
-    if (name !== undefined) updateData.name = name;
-    if (slug !== undefined) updateData.slug = slug;
+    if (sku !== undefined) updateData.sku = sku.trim();
+    if (name !== undefined) updateData.name = name.trim();
+    if (slug !== undefined) updateData.slug = slug.trim();
     if (description !== undefined) updateData.description = description;
     if (brandId !== undefined) updateData.brand = { connect: { id: brandId } };
     if (categoryId !== undefined) updateData.category = { connect: { id: categoryId } };
-    if (images !== undefined) updateData.images = Array.isArray(images) ? images.slice(0, 5) : [];
-    if (price !== undefined) updateData.price = Number(price);
-    if (salePrice !== undefined) updateData.salePrice = salePrice ? Number(salePrice) : null;
-    if (stock !== undefined) {
-      updateData.stock = Number(stock);
-      updateData.inventory = { update: { available: Number(stock) } };
+    if (images !== undefined) updateData.images = images;
+    if (numericPrice !== undefined) updateData.price = numericPrice;
+    if (salePrice !== undefined) updateData.salePrice = numericSalePrice;
+    if (numericStock !== undefined) {
+      updateData.stock = numericStock;
+      updateData.inventory = {
+        upsert: {
+          update: { available: numericStock },
+          create: { available: numericStock, reserved: 0, sold: 0 },
+        },
+      };
     }
-    if (specifications !== undefined) updateData.specifications = specifications ? JSON.parse(specifications) : null;
+    if (specifications !== undefined) {
+      try {
+        updateData.specifications = specifications ? JSON.parse(specifications) : null;
+      } catch {
+        return res.status(400).json({ message: 'Specifications must be valid JSON.' });
+      }
+    }
     if (status !== undefined) updateData.status = status;
 
     const product = await prisma.product.update({
@@ -337,5 +440,3 @@ productRouter.post('/categories', authenticate, async (req: AuthenticatedRequest
     next(error);
   }
 });
-
-productRouter.get('/ping', (_req, res) => res.json({ ping: 'pong' }));

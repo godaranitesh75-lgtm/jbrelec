@@ -1,11 +1,11 @@
 import dotenv from 'dotenv';
 import { createServer } from 'http';
 import { fileURLToPath } from 'node:url';
-import { app } from './app.js';
-import { initSocket } from './libs/socket.js';
 
 dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 
+const { app } = await import('./app.js');
+const { initSocket } = await import('./libs/socket.js');
 const port = Number(process.env.PORT ?? 4000);
 const server = createServer(app);
 const io = initSocket(server);
