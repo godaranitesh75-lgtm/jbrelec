@@ -11,4 +11,5 @@ Product catalogue and ordering website built with React, Vite, Express, Prisma, 
 
 The storefront reads products from the backend API. Customers can register, sign in, save a delivery address during checkout, place an order, and view its status in their account. WhatsApp and email order requests remain available as enquiry options.
 
-See [SETUP_GUIDE.md](./SETUP_GUIDE.md) and [DATABASE_SETUP.md](./DATABASE_SETUP.md) for deployment and database details.
+See [SETUP_GUIDE.md](./docs/SETUP_GUIDE.md), [DATABASE_SETUP.md](./docs/DATABASE_SETUP.md),
+and [PROFESSIONAL_DEPLOYMENT.md](./docs/PROFESSIONAL_DEPLOYMENT.md) for deployment and database details.
