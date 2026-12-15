@@ -5,9 +5,35 @@ import { verifyJwt } from '../services/auth.js';
 export let io: SocketServer | null = null;
 
 export function initSocket(server: HttpServer) {
+  const isProduction = process.env.NODE_ENV === 'production';
+  const configuredOrigins = (process.env.CORS_ORIGIN ?? process.env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  const allowedOrigins = new Set([
+    'https://jbr-electrical.vercel.app',
+    'capacitor://localhost',
+    'https://localhost',
+    ...(isProduction ? [] : [
+      'http://localhost:5173',
+      'http://localhost:3000',
+      'http://127.0.0.1:5173',
+      'capacitor://localhost',
+      'http://localhost',
+      'https://localhost',
+    ]),
+    ...configuredOrigins,
+  ]);
+
   io = new SocketServer(server, {
     cors: {
-      origin: true,
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(new Error('Origin is not allowed by CORS'));
+      },
       credentials: true,
     },
   });

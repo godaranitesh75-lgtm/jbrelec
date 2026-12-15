@@ -30,15 +30,22 @@ const frontendDist = candidateDistPaths.find((candidate) => existsSync(path.join
 const frontendIndex = frontendDist ? path.join(frontendDist, 'index.html') : null;
 const adminProductsHtml = path.resolve(__dirname, '../../admin-products.html');
 
-const defaultAllowedOrigins = [
-  'http://localhost:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:5173',
-  'https://jbr-electrical.vercel.app',
-  'capacitor://localhost',
-  'http://localhost',
-  'https://localhost',
-];
+const isProduction = process.env.NODE_ENV === 'production';
+const defaultAllowedOrigins = isProduction
+  ? [
+      'https://jbr-electrical.vercel.app',
+      'capacitor://localhost',
+      'https://localhost',
+    ]
+  : [
+      'http://localhost:5173',
+      'http://localhost:3000',
+      'http://127.0.0.1:5173',
+      'https://jbr-electrical.vercel.app',
+      'capacitor://localhost',
+      'http://localhost',
+      'https://localhost',
+    ];
 const configuredOrigins = (process.env.CORS_ORIGIN ?? process.env.ALLOWED_ORIGINS ?? '')
   .split(',')
   .map((origin) => origin.trim())
@@ -65,6 +72,7 @@ const authLimiter = rateLimit({
 export const app = express();
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
@@ -83,7 +91,9 @@ app.use(cors({
       return;
     }
 
-    callback(new Error('Not allowed by CORS'));
+    const error = new Error('Origin is not allowed by CORS') as Error & { statusCode: number };
+    error.statusCode = 403;
+    callback(error);
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],

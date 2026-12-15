@@ -410,7 +410,6 @@ function AppInner() {
         </nav>
         <div className="header-actions">
           <a className="whatsapp-link" href="https://wa.me/916377374179" target="_blank" rel="noreferrer"><MessageCircle size={17} /> WhatsApp</a>
-          <Link className="button button-outline small" to="/admin"><ShieldCheck size={16} /> Admin Login</Link>
           <Link className="button button-orange small" to="/quote">Get a quote <ArrowRight size={16} /></Link>
         </div>
         <button className="mobile-menu" aria-label="Open menu" onClick={() => setMenuOpen((open) => !open)}>{menuOpen ? <X /> : <Menu />}</button>
@@ -842,7 +841,10 @@ function AppInner() {
           {' '}&amp;{' '}
           <a href="https://www.linkedin.com/in/nitesh-godara-4473b037a" target="_blank" rel="noreferrer" style={{ color: '#d9e6f4', textDecoration: 'underline' }}>Nitesh Godara</a>
         </span>
-        <div className="footer-small-note">Need delivery status updates? Contact us on WhatsApp.</div>
+        <div className="footer-small-note">
+          Need delivery status updates? Contact us on WhatsApp.
+          <Link className="footer-admin-link" to="/admin" aria-label="Staff portal">Staff</Link>
+        </div>
       </div></footer>
 
       <div className="mobile-bar"><a href={`tel:${phoneNumber}`}><PhoneIcon /> Call</a><a href={`https://wa.me/${whatsappPhone}`} target="_blank" rel="noreferrer"><MessageCircle size={18} /> WhatsApp</a><button onClick={openQuoteModal}><FileText size={18} /> Get quote</button></div>
